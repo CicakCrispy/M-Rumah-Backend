@@ -1,0 +1,169 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+
+}
+
+// USER//
+model User {
+  id            String   @id @default(uuid())
+  name          String
+  phone         String?
+  email         String   @unique
+  hashedPassword  String  
+  accessLevelId String?
+  accessLevel   AccessLevel? @relation(fields: [accessLevelId], references: [id])
+  houses        House[]
+  tasks         Task[]
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  refreshTokens RefreshToken[]
+}
+
+// REFRESH TOKEN
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+// ACCESS LEVEL //
+model AccessLevel {
+  id          String @id @default(uuid())
+  name        String
+  users       User[]
+  permissions MenuPermission[]
+  createdAt   DateTime @default(now())
+}
+
+model MenuPermission {
+  id            String @id @default(uuid())
+  menuKey       String
+  accessLevelId String
+  accessLevel   AccessLevel @relation(fields: [accessLevelId], references: [id])
+}
+
+
+// TASK (LIST TUGAS USER) //
+model Task {
+  id            String   @id @default(uuid())
+  title         String
+  description   String?
+  status        TaskStatus @default(PENDING)
+  userId        String
+  user          User @relation(fields: [userId], references: [id])
+  referenceId   String?
+  referenceType TaskReferenceType?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([userId, createdAt])
+  @@index([userId, status])
+  @@index([referenceId])
+}
+
+enum TaskStatus {
+  PENDING
+  PROCESS
+  DONE
+  CANCEL
+}
+
+enum TaskReferenceType {
+  BUDGET
+}
+
+
+// RUMAH //
+model House {
+  id            String @id @default(uuid())
+  name          String
+  address       String?
+  note          String?
+  responsibleId String?
+  responsible   User? @relation(fields: [responsibleId], references: [id])
+  rooms         Room[]
+  photos        HousePhoto[]
+  createdAt     DateTime @default(now())
+}
+
+model HousePhoto {
+  id       String @id @default(uuid())
+  url      String
+  houseId  String
+  house    House @relation(fields: [houseId], references: [id], onDelete: Cascade)
+}
+
+model Room {
+  id       String @id @default(uuid())
+  name     String
+  houseId  String
+  house    House @relation(fields: [houseId], references: [id], onDelete: Cascade)
+
+  @@unique([houseId, name])
+}
+
+// PRODUK //
+model Product {
+  id          String @id @default(uuid())
+  code        String @unique
+  name        String
+  categoryId  String
+  category    ProductCategory @relation(fields: [categoryId], references: [id])
+  unitId      String
+  unit        ProductUnit @relation(fields: [unitId], references: [id])
+  createdAt   DateTime @default(now())
+}
+
+model ProductCategory {
+  id        String @id @default(uuid())
+  name      String
+  products  Product[]
+}
+
+model ProductUnit {
+  id        String @id @default(uuid())
+  name      String
+  products  Product[]
+}
+
+
+/// SUMBER DANA //
+model SourceFund {
+  id        String @id @default(uuid())
+  name      String
+  createdAt DateTime @default(now())
+}
+
+
+// ANGGARAN //
+model Budget {
+  id           String   @id @default(uuid())
+  documentNo   String   @unique
+  date         DateTime
+  totalBudget  Float    @default(0)
+  note         String?
+  items        BudgetItem[]
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model BudgetItem {
+  id            String @id @default(uuid())
+  budgetId      String
+  budget        Budget @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+  description   String
+  quantity      Int
+  budgetAmount  Float
+  usedAmount    Float?
+  createdAt     DateTime @default(now())
+}
