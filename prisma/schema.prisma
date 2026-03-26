@@ -7,6 +7,7 @@ datasource db {
 
 }
 
+
 // USER//
 model User {
   id            String   @id @default(uuid())
@@ -38,10 +39,11 @@ model RefreshToken {
 // ACCESS LEVEL //
 model AccessLevel {
   id          String @id @default(uuid())
-  name        String
+  name        String @unique
   users       User[]
   permissions MenuPermission[]
   createdAt   DateTime @default(now())
+  updatedAt   DateTime  @updatedAt
 }
 
 model MenuPermission {
@@ -49,6 +51,19 @@ model MenuPermission {
   menuKey       String
   accessLevelId String
   accessLevel   AccessLevel @relation(fields: [accessLevelId], references: [id])
+  updatedAt     DateTime  @updatedAt
+  @@unique([menuKey, accessLevelId])
+}
+
+model LoginAttempt {
+  id        String   @id @default(uuid())
+  email     String
+  ip        String
+  createdAt DateTime @default(now())
+
+  @@index([email])
+  @@index([ip])
+  @@index([email, ip])
 }
 
 
@@ -94,6 +109,7 @@ model House {
   rooms         Room[]
   photos        HousePhoto[]
   createdAt     DateTime @default(now())
+  updatedAt     DateTime  @updatedAt
 }
 
 model HousePhoto {
@@ -128,20 +144,23 @@ model ProductCategory {
   id        String @id @default(uuid())
   name      String
   products  Product[]
+  updatedAt   DateTime  @updatedAt
 }
 
 model ProductUnit {
   id        String @id @default(uuid())
   name      String
   products  Product[]
+  updatedAt   DateTime  @updatedAt
 }
 
 
 /// SUMBER DANA //
 model SourceFund {
   id        String @id @default(uuid())
-  name      String
+  name      String  @unique
   createdAt DateTime @default(now())
+  updatedAt DateTime  @updatedAt
 }
 
 
@@ -150,7 +169,7 @@ model Budget {
   id           String   @id @default(uuid())
   documentNo   String   @unique
   date         DateTime
-  totalBudget  Float    @default(0)
+  totalBudget  Decimal  @default(0)
   note         String?
   items        BudgetItem[]
   createdAt    DateTime @default(now())

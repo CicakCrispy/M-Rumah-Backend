@@ -19,8 +19,8 @@ import { BudgetModule } from './budgets/budgets.module';
 
 // Rate limiting: max 20 request per 60 detik per IP
     ThrottlerModule.forRoot([{
-        ttl: 60000,
-        limit: 20,
+        ttl: 60,
+        limit: 5,
     }]),
 
         AuthModule,

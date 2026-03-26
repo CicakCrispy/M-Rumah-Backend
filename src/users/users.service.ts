@@ -95,14 +95,20 @@ export class UsersService {
         if(!user){
             throw new NotFoundException('User not found');
         }
-    return user;
-}
+        return user;
+    }
 
     async findByEmail(email: string){
         return this.prisma.user.findUnique({
             where: { email }
         });
-}
+    }
+
+    async findById(id: string) {
+        return this.prisma.user.findUnique({
+            where: { id },
+        });
+    }
 
     async update(id: string, updateUserDto: UpdateUserDto, requestId: string) {
         const user = await this.prisma.user.findUnique({

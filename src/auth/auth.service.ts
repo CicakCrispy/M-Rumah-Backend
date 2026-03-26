@@ -27,19 +27,89 @@ export class AuthService {
         return ({ message: 'Registered successfully', user });
     }
 
-    async signIn(dto: SignInDto, res: Response) {
+    async signIn(dto: SignInDto, req: Request, res: Response) {
+        await this.prisma.loginAttempt.deleteMany({
+            where: {
+                createdAt: {
+                    lt: new Date(Date.now() - 24 * 60 * 60 * 1000),
+                },
+            },
+        });
+
+        const ip = req.headers['x-forwarded-for']?.toString().split(',')[0] || req.ip || 'unknown';
+        const now = Date.now();
+        const windowTime = 5 * 60 * 1000;
+// Limit per email
+        const emailAttempts = await this.prisma.loginAttempt.count({
+            where:{
+                email: dto.email,
+                createdAt: {gte: new Date(now - windowTime)},
+            },
+        });
+
+// Limit per ip
+        const ipAttempts = await this.prisma.loginAttempt.count({
+            where:{
+                ip: ip,
+                createdAt: {gte: new Date(now - windowTime)},
+            },
+        });
+
+// Limit kombinasi ip+email
+        const comboAttempts = await this.prisma.loginAttempt.count({
+            where: {
+                email: dto.email,
+                ip: ip,
+                createdAt: { gte: new Date(now - windowTime) },
+            },
+        });
+
+// Rules
+        if (emailAttempts >= 5) {
+            throw new ForbiddenException('Too many attempts for this account');
+        }
+
+        if (ipAttempts >= 20) {
+            throw new ForbiddenException('Too many requests from this IP');
+        }
+
+        if (comboAttempts >= 5) {
+            throw new ForbiddenException('Too many login attempts');
+        }
+
+        
         const foundUser = await this.usersService.findByEmail(dto.email);
-        if (!foundUser) throw new BadRequestException('Wrong credentials');
+        if (!foundUser) {
+            await this.prisma.loginAttempt.create({
+                data: { email: dto.email, ip: ip, },
+            });
+            throw new BadRequestException('Wrong credentials');
+        }
 
         const isMatch = await bcrypt.compare(dto.password, foundUser.hashedPassword);
-        if (!isMatch) throw new UnauthorizedException('Wrong credentials');
+        if (!isMatch) {
+            await this.prisma.loginAttempt.create({
+                data: { email: dto.email, ip: ip, },
+            });
+            throw new UnauthorizedException('Wrong credentials');
+        }
+
+// login sukses → reset attempt
+        await this.prisma.loginAttempt.deleteMany({
+            where: {
+                OR: [
+                    { email: dto.email },
+                    { ip: ip },
+                ],
+            },
+        });
 
         const tokens = await this.signToken({ id: foundUser.id, email: foundUser.email });
         await this.saveRefreshToken(foundUser.id, tokens.refreshToken);
         this.setTokenCookies(res, tokens);
-        this.logger.log(`User signed in: ${foundUser.email}`);
+        this.logger.log(`User signed in: ${foundUser.id}`);
 
-        return ({ message: 'Logged in successfully' });
+    return { message: 'Logged in successfully' };
     }
 
     async signOut(req: Request, res: Response) {
@@ -65,9 +135,13 @@ export class AuthService {
             where: { token: hashed},
         });
 
-        if (!stored || stored.expiresAt < new Date()) {
+        if (!stored) {
+        throw new ForbiddenException('Refresh token invalid');
+    }
+
+        if (stored.expiresAt < new Date()) {
 // Kalau expired atau tidak ada, hapus dan tolak
-        if (stored) await this.prisma.refreshToken.delete({ where: { token: hashed } });
+        await this.prisma.refreshToken.deleteMany({ where: { token: hashed } });
         throw new ForbiddenException('Refresh token invalid or expired');
     }
 
@@ -75,12 +149,23 @@ export class AuthService {
         try {
             payload = await this.jwt.verifyAsync(refreshToken);
         } catch {
-        await this.prisma.refreshToken.delete({ where: { token: hashed } });
+        await this.prisma.refreshToken.deleteMany({ where: { token: hashed } });
         throw new ForbiddenException('Invalid refresh token');
         }
 
+    const user = await this.usersService.findById(payload.sub);
+        if (!user) {
+            throw new ForbiddenException('User not found');
+    }
+
+// VALIDASI TOKEN MILIK USER YANG BENAR
+        if (stored.userId !== payload.sub) {
+            await this.prisma.refreshToken.deleteMany({ where: { token: hashed } });
+            throw new ForbiddenException('Invalid refresh token');
+    }
+
 // Rotate: hapus token lama, buat token baru (refresh token rotation)
-        await this.prisma.refreshToken.delete({ where: { token: hashed } });
+        await this.prisma.refreshToken.deleteMany({ where: { token: hashed } });
         const tokens = await this.signToken({ id: payload.sub, email: payload.email });
         await this.saveRefreshToken(payload.sub, tokens.refreshToken);
         this.setTokenCookies(res, tokens);
@@ -94,9 +179,15 @@ export class AuthService {
     }
 
     private async signToken(args: { id: string; email: string }) {
-        const payload = { sub: args.id, email: args.email };
-        const accessToken = await this.jwt.signAsync(payload, { expiresIn: '1d' });
-        const refreshToken = await this.jwt.signAsync(payload, { expiresIn: '7d' });
+        const payload = { sub: args.id, email: args.email, jti: crypto.randomUUID(),};
+        const accessToken = await this.jwt.signAsync(payload, { 
+            expiresIn: '15m',
+            issuer: 'your-app',
+            audience: 'your-app-users',});
+        const refreshToken = await this.jwt.signAsync(payload, { 
+            expiresIn: '7d',
+            issuer: 'your-app',
+            audience: 'your-app-users',});
         return { accessToken, refreshToken };
     }
 
@@ -131,14 +222,15 @@ export class AuthService {
         res.cookie('access_token', tokens.accessToken, {
             httpOnly: true,
             secure: isProduction,
-            sameSite: 'strict',
+            sameSite: 'lax',
             maxAge: 15 * 60 * 1000,
         });
         res.cookie('refresh_token', tokens.refreshToken, {
             httpOnly: true,
             secure: isProduction,
-            sameSite: 'strict',
+            sameSite: 'lax',
             maxAge: 7 * 24 * 60 * 60 * 1000,
         });
     }
+
 }
